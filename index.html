@@ -753,6 +753,11 @@
       .stats {
         grid-template-columns: repeat(2, 1fr)
       }
+
+      .topbar {
+        padding-left: 20px;
+        padding-right: 20px
+      }
     }
 
     @media(max-width:760px) {
@@ -778,7 +783,9 @@
 
       .topbar {
         padding: 0 16px;
-        height: 64px
+        height: auto;
+        min-height: 64px;
+        gap: 10px
       }
 
       .content {
@@ -821,6 +828,141 @@
 
       .user {
         display: none
+      }
+
+      .top-actions {
+        gap: 6px
+      }
+
+      .topbar .btn,
+      .mobile-menu {
+        min-height: 42px
+      }
+
+      .crumb {
+        max-width: 42vw;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap
+      }
+
+      .page-head h1 {
+        font-size: 23px
+      }
+
+      .page-head>.btn {
+        width: 100%;
+        min-height: 44px
+      }
+
+      .card {
+        padding: 15px;
+        border-radius: 12px
+      }
+
+      .card-title {
+        align-items: flex-start;
+        flex-wrap: wrap
+      }
+
+      .queue-card {
+        grid-template-columns: 1fr;
+        align-items: stretch;
+        gap: 10px
+      }
+
+      .queue-card .actions {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(135px, 1fr))
+      }
+
+      .queue-card .actions .btn {
+        min-height: 42px
+      }
+
+      .table-wrap {
+        max-width: calc(100vw - 58px);
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch
+      }
+
+      .toolbar {
+        align-items: stretch
+      }
+
+      .toolbar .input,
+      .toolbar select {
+        max-width: none;
+        min-width: 0;
+        width: 100%;
+        min-height: 44px
+      }
+
+      .modal-backdrop {
+        align-items: flex-end;
+        padding: 8px
+      }
+
+      .modal {
+        width: 100%;
+        max-height: 90vh;
+        max-height: 90dvh;
+        padding: 18px;
+        border-radius: 16px 16px 10px 10px
+      }
+
+      .modal-foot {
+        flex-wrap: wrap
+      }
+
+      .modal-foot .btn {
+        min-height: 44px
+      }
+
+      .toast {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        text-align: center
+      }
+    }
+
+    @media(max-width:420px) {
+      .topbar {
+        padding-left: 10px;
+        padding-right: 10px
+      }
+
+      .content {
+        padding-left: 10px;
+        padding-right: 10px
+      }
+
+      .crumb {
+        max-width: 34vw;
+        font-size: 11px
+      }
+
+      .top-actions .btn {
+        padding: 8px 9px;
+        font-size: 11px
+      }
+
+      .sector-grid {
+        grid-template-columns: 1fr
+      }
+
+      .stats {
+        grid-template-columns: 1fr 1fr
+      }
+
+      .modal-foot {
+        display: grid;
+        grid-template-columns: 1fr 1fr
+      }
+
+      .table-wrap {
+        max-width: calc(100vw - 42px)
       }
     }
 
