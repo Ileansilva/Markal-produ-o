@@ -1158,7 +1158,7 @@
         { id: 'PF-26003', order: 'OP-2041', part: 'Reservatório', qty: 2, design: 'RES-011', revision: 'A', route: ['Laser', 'Montagem para solda', 'Solda final', 'Acabamento de solda', 'Jato de granalha', 'Pintura', 'Montagem da máquina', 'Inspeção final'], step: 5, status: 'blocked', created: Date.now() - 259200000, updated: Date.now() - 1800000, issue: 'Falha na preparação da superfície. Repetir jato antes de liberar a pintura.', issueBy: 'Pintura', history: [{ at: Date.now() - 259200000, actor: 'Engenharia', action: 'Criou ordem e definiu roteiro específico do reservatório.' }, { at: Date.now() - 1800000, actor: 'Pintura', action: 'Registrou pendência: falha na preparação da superfície. Correção solicitada ao Jato de granalha.' }] },
         { id: 'PF-26004', order: 'OP-2050', part: 'Eixo de articulação', qty: 6, design: 'EIX-011', revision: 'B', route: ['Laser', 'Torno', 'Fresa', 'Montagem para solda', 'Solda final', 'Acabamento de solda', 'Jato de granalha', 'Pintura', 'Montagem da máquina', 'Inspeção final'], step: 2, status: 'awaiting_accept', created: Date.now() - 3600000, updated: Date.now() - 1800000, history: [{ at: Date.now() - 3600000, actor: 'Engenharia', action: 'Liberou desenho e encaminhou para o Torno.' }, { at: Date.now() - 1800000, actor: 'Torno', action: 'Concluiu operação e encaminhou para Fresa.' }] }
       ];
-      let data = load(), page = 'dashboard', selectedSector = 'Todos', search = '', queueSearch = '', catalogSearch = '', toastTimer, currentUser = loadSession(), manager = currentUser?.sector === 'Encarregado', reportSector = 'Todos', reportPeriod = 30, staleHours = 24, serverReady = false, dbRevision = 0, saveTimer = null, pollTimer = null, overdueTimer = null, overdueSignature = '';
+      let data = load(), page = 'dashboard', selectedSector = 'Todos', search = '', queueSearch = '', catalogSearch = '', queueStatusFilter = 'all', toastTimer, currentUser = loadSession(), manager = currentUser?.sector === 'Encarregado', reportSector = 'Todos', reportPeriod = 30, staleHours = 24, serverReady = false, dbRevision = 0, saveTimer = null, pollTimer = null, overdueTimer = null, overdueSignature = '';
       function load() { try { const x = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(LEGACY_KEY)); return x && Array.isArray(x.items) ? normalizeSharedState(x) : normalizeSharedState({ items: seed, events: [] }) } catch { return normalizeSharedState({ items: seed, events: [] }) } }
       function loadSession() { try { return JSON.parse(sessionStorage.getItem('markal_session') || 'null') } catch { return null } }
       function pinKey(sector) { return sector === 'Encarregado' ? MANAGER_KEY : 'markal_setor_pin_' + encodeURIComponent(sector) }
@@ -1272,6 +1272,54 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
       function bindUserManagement() { const form = document.querySelector('#createEmployeeForm'); if (!form) return; loadEmployeeList(); form.addEventListener('submit', async e => { e.preventDefault(); const values = new FormData(form), button = document.querySelector('#createEmployeeButton'); button.disabled = true; button.textContent = 'Criando usuário...'; try { const { data, error } = await supa.functions.invoke('markal-create-user', { body: { full_name: String(values.get('full_name') || '').trim(), password: String(values.get('password') || ''), sector: String(values.get('sector') || '') } }); if (error) throw error; if (data?.error) throw new Error(data.error); form.reset(); toast(`Usuário ${data.user.full_name} criado no setor ${data.user.sector}.`); await loadEmployeeList() } catch (err) { toast('Não foi possível criar usuário: ' + (err.message || 'erro inesperado.')) } finally { button.disabled = false; button.textContent = 'Criar usuário' } }) }
       render = function () { if (!currentUser) { loginPage(); return } if (!manager && page === 'manager') page = 'queues'; if (!manager && page === 'users') page = 'queues'; if (!manager && currentUser.sector !== 'Engenharia' && ['dashboard', 'orders', 'engineering'].includes(page)) page = 'queues'; const body = page === 'users' ? usersPage() : { dashboard, orders, engineering, queues, issues, history: historyPage, manager: managerPage }[page](); layout(body); if (page === 'users' && manager) bindUserManagement() }
       boot = async function () { const { data: { session }, error } = await supa.auth.getSession(); if (error || !session) { currentUser = null; manager = false; try { sessionStorage.removeItem('markal_session') } catch { } render(); return } const { data: profile, error: profileError } = await supa.from('markal_profiles').select('sector,full_name,email').eq('user_id', session.user.id).maybeSingle(); if (profileError || !profile) { await supa.auth.signOut(); currentUser = null; manager = false; render(); toast('Esta conta ainda não tem um setor autorizado.'); return } currentUser = { sector: profile.sector, fullName: profile.full_name || session.user.email, email: profile.email || session.user.email, token: session.access_token, userId: session.user.id }; manager = profile.sector === 'Encarregado'; try { sessionStorage.setItem('markal_session', JSON.stringify(currentUser)) } catch { } try { await loadSharedState(true); startPolling(); page = manager ? 'manager' : profile.sector === 'Engenharia' ? 'engineering' : 'queues'; selectedSector = manager || profile.sector === 'Engenharia' ? 'Todos' : profile.sector; render() } catch { currentUser = null; manager = false; try { sessionStorage.removeItem('markal_session') } catch { } render(); toast('Banco Supabase indisponível. Entre novamente mais tarde.') } }
+      const actionStatuses = ['awaiting_accept', 'blocked', 'problem', 'rework'];
+      function sectorHasCompleted(item, sector) {
+        return (item.history || []).some(h => (h.sector || h.actor) === sector && /Concluiu a etapa|Conferiu e confirmou a correção|Realizou correção|Criou a ordem|Liberou desenho/i.test(h.action || ''));
+      }
+      function completedSectorCard(item, sector) {
+        const place = sector === 'Todos' ? 'Ordem finalizada' : sector === 'Estoque' ? 'No estoque' : 'Finalizada neste setor';
+        return '<div class="queue-card"><div><h3><button class="item-link" data-open="' + esc(item.id) + '">' + esc(item.part) + '</button> <span class="sub-cell">' + esc(item.order) + ' • ' + item.qty + ' un.</span></h3><p>' + place + ' • Código ' + esc(item.design) + ' • Última atualização: ' + fmt(item.updated || item.created) + '</p></div><button class="btn secondary small" data-open="' + esc(item.id) + '">Ficha</button></div>';
+      }
+      queues = function() {
+        const broad = manager || currentUser?.sector === 'Engenharia', viewSector = broad ? selectedSector : currentUser?.sector, all = broad ? ['Todos', ...sectors, 'Estoque'] : [viewSector], query = queueSearch.trim().toLocaleLowerCase('pt-BR');
+        const matchesSearch = i => !query || [i.order, i.id, i.part, i.design].join(' ').toLocaleLowerCase('pt-BR').includes(query);
+        const active = data.items.filter(i => {
+          const loc = viewSector === 'Todos' ? true : viewSector === 'Estoque' ? (i.status === 'in_stock' || (!['completed', 'in_stock'].includes(i.status) && current(i) === 'Estoque')) : (!['completed', 'in_stock'].includes(i.status) && current(i) === viewSector);
+          return loc && !['completed', 'in_stock'].includes(i.status) && matchesSearch(i);
+        });
+        const activeIds = new Set(active.map(i => i.id));
+        let finished = data.items.filter(i => {
+          if (!matchesSearch(i)) return false;
+          if (viewSector === 'Todos') return ['completed', 'in_stock'].includes(i.status);
+          if (viewSector === 'Estoque') return i.status === 'in_stock';
+          return sectorHasCompleted(i, viewSector) && !activeIds.has(i.id);
+        });
+        finished = finished.sort((a, b) => (b.updated || b.created) - (a.updated || a.created));
+        const waiting = active.filter(i => actionStatuses.includes(i.status)), progress = active.filter(i => i.status === 'in_progress'), overdue = active.filter(isOverdue);
+        const allItems = [...active, ...finished], filtered = {
+          all: allItems,
+          waiting: waiting,
+          progress: progress,
+          overdue: overdue,
+          finished: finished
+        }[queueStatusFilter] || allItems;
+        const counts = { all: allItems.length, waiting: waiting.length, progress: progress.length, overdue: overdue.length, finished: finished.length };
+        const tabLabels = [['all', 'Todas'], ['waiting', 'Aguardando ação'], ['progress', 'Em andamento'], ['overdue', 'Atrasadas'], ['finished', 'Finalizadas']];
+        const tabs = '<div class="subtabs queue-status-tabs">' + tabLabels.map(([key, label]) => '<button type="button" class="' + (queueStatusFilter === key ? 'active' : '') + '" data-queue-status="' + key + '">' + label + ' <span class="small">(' + counts[key] + ')</span></button>').join('') + '</div>';
+        const finishedIds = new Set(finished.map(i => i.id));
+        const cards = filtered.map(i => finishedIds.has(i.id) ? completedSectorCard(i, viewSector) : queueItem(i)).join('');
+        const correctionNote = filtered.some(i => i.status === 'rework') ? '<p class="small">Depois de corrigir, registre o ajuste e devolva a ordem ao setor que apontou o problema. Ele deverá aceitar novamente.</p>' : '';
+        const heading = viewSector === 'Estoque' ? 'Estoque' : broad ? 'Filas dos setores' : 'Fila: ' + esc(viewSector);
+        return '<div class="page-head"><div><h1>' + heading + '</h1><p>Consulte as ordens por situação e veja o que precisa de ação.</p></div></div>' + (broad ? '<div class="subtabs">' + all.map(s => '<button type="button" class="' + (s === viewSector ? 'active' : '') + '" data-sector="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div>' : '') + '<section class="card"><div class="toolbar"><input id="queueSearch" class="input search" placeholder="Pesquisar por número da ordem, peça ou código..." value="' + esc(queueSearch) + '"></div></section>' + tabs + '<p class="small">Atrasadas também aparecem em “Aguardando ação” ou “Em andamento”, conforme o status atual.</p><section class="card"><div class="card-title"><h2>' + (tabLabels.find(t => t[0] === queueStatusFilter)?.[1] || 'Todas') + ' • ' + heading + '</h2><span>' + filtered.length + ' ordem(ns)</span></div>' + correctionNote + (cards || '<div class="empty">Nenhuma ordem nesta situação para este setor.</div>') + '</section>';
+      };
+      const managerPageWithCurrentMetrics = managerPage;
+      managerPage = function() {
+        const html = managerPageWithCurrentMetrics();
+        if (!manager) return html;
+        const total = data.items.length, inProgress = data.items.filter(i => i.status === 'in_progress').length, waiting = data.items.filter(i => actionStatuses.includes(i.status)).length, overdue = data.items.filter(isOverdue).length;
+        const cards = '<div class="stats">' + stat('Ordens no total', total, 'Ordens cadastradas') + stat('Em andamento', inProgress, 'Trabalho em execução') + stat('Aguardando ação', waiting, 'Aceite, correção ou pendência') + stat('Atrasadas', overdue, 'Prazo do setor ultrapassado') + '</div><p class="small">Atrasadas também aparecem entre as ordens em andamento ou aguardando ação.</p>';
+        return html.replace(/<div class="stats">[\s\S]*?(?=<section class="card"><div class="card-title"><h2>Produção por setor)/, cards);
+      };
       function catalogPage() {
         if (!manager) return '<section class="card"><div class="empty">Acesso restrito ao encarregado.</div></section>';
         const query = catalogSearch.trim().toLocaleLowerCase('pt-BR');
@@ -1300,6 +1348,8 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
         if (page === 'users' && manager) bindUserManagement();
       };
       document.addEventListener('click', e => { if (e.target.closest('[data-action="new-catalog-item"]')) newCatalogItemModal() });
+      document.addEventListener('click', e => { if (e.target.closest('[data-sector]')) queueStatusFilter = 'all' }, true);
+      document.addEventListener('click', e => { const button = e.target.closest('[data-queue-status]'); if (button) { queueStatusFilter = button.dataset.queueStatus; render() } });
       document.addEventListener('focusin', e => {
         const input = e.target;
         if (input.name !== 'design' || input.form?.id !== 'newForm' || input.dataset.catalogBound) return;
