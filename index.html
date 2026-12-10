@@ -1027,50 +1027,68 @@
       line-height: 1.4
     }
 
+    .print-sheet {
+      display: none
+    }
+
     @media print {
+      @page {
+        size: A4 landscape;
+        margin: 12mm
+      }
+
       body {
-        background: #fff
+        background: #fff;
+        color: #111
       }
 
-      .sidebar,
-      .topbar,
-      .page-head .actions,
-      .notice,
-      .toolbar select {
-        display: none !important
+      body * {
+        visibility: hidden !important
       }
 
-      .shell {
-        display: block
+      #printableReport,
+      #printableReport * {
+        visibility: visible !important
       }
 
-      .content {
-        max-width: none;
-        padding: 0
+      #printableReport {
+        display: block !important;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        font-family: Arial, sans-serif
       }
 
-      .card,
-      .stat {
-        box-shadow: none;
+      #printableReport h1 {
+        margin: 0 0 4px;
+        font-size: 18pt
+      }
+
+      #printableReport p {
+        margin: 0 0 12px;
+        font-size: 9pt
+      }
+
+      #printableReport table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 9pt
+      }
+
+      #printableReport th,
+      #printableReport td {
+        border: 1px solid #555;
+        padding: 5px 6px;
+        text-align: left;
+        vertical-align: top
+      }
+
+      #printableReport thead {
+        display: table-header-group
+      }
+
+      #printableReport tr {
         break-inside: avoid
-      }
-
-      .page-head {
-        margin: 0 0 12px
-      }
-
-      .table-wrap {
-        overflow: visible
-      }
-
-      table {
-        min-width: 0;
-        font-size: 10px
-      }
-
-      th,
-      td {
-        padding: 6px
       }
     }
 
@@ -1318,7 +1336,11 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
         if (!manager) return html;
         const total = data.items.length, inProgress = data.items.filter(i => i.status === 'in_progress').length, waiting = data.items.filter(i => actionStatuses.includes(i.status)).length, overdue = data.items.filter(isOverdue).length;
         const cards = '<div class="stats">' + stat('Ordens no total', total, 'Ordens cadastradas') + stat('Em andamento', inProgress, 'Trabalho em execução') + stat('Aguardando ação', waiting, 'Aceite, correção ou pendência') + stat('Atrasadas', overdue, 'Prazo do setor ultrapassado') + '</div><p class="small">Atrasadas também aparecem entre as ordens em andamento ou aguardando ação.</p>';
-        return html.replace(/<div class="stats">[\s\S]*?(?=<section class="card"><div class="card-title"><h2>Produção por setor)/, cards);
+        const printItems = data.items.filter(i => !['completed', 'in_stock'].includes(i.status) && (reportSector === 'Todos' || current(i) === reportSector)).sort((a, b) => String(a.order).localeCompare(String(b.order), 'pt-BR', { numeric: true }));
+        const printRows = printItems.map(i => '<tr><td>' + esc(i.order) + '</td><td>' + esc(i.design) + '</td><td>' + esc(i.part) + '</td><td>' + esc(i.qty) + '</td><td>' + (isOverdue(i) ? 'Atrasada' : esc(statusLabel(i.status))) + '</td><td>' + fmtFull(i.created) + '</td><td>' + esc(current(i)) + '</td></tr>').join('');
+        const printView = '<section id="printableReport" class="print-sheet"><h1>Ordem de Produção</h1><p>MARKAL • Ordens em aberto • Setor: ' + esc(reportSector === 'Todos' ? 'Todos os setores' : reportSector) + ' • Emitido em ' + fmtFull(Date.now()) + ' • Total: ' + printItems.length + '</p><table><thead><tr><th>Nro. Ordem</th><th>Código item</th><th>Descr. Produto</th><th>Quantidade</th><th>Status</th><th>Dh. Inclusão</th><th>Descrição</th></tr></thead><tbody>' + (printRows || '<tr><td colspan="7">Nenhuma ordem em aberto.</td></tr>') + '</tbody></table></section>';
+        const withPrintView = html.replace('<div class="page-head">', printView + '<div class="page-head">');
+        return withPrintView.replace(/<div class="stats">[\s\S]*?(?=<section class="card"><div class="card-title"><h2>Produção por setor)/, cards);
       };
       function catalogPage() {
         if (!manager) return '<section class="card"><div class="empty">Acesso restrito ao encarregado.</div></section>';
