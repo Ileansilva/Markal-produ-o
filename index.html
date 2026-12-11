@@ -1042,19 +1042,25 @@
         color: #111
       }
 
-      body * {
-        visibility: hidden !important
+      .shell,
+      .main,
+      .content {
+        display: block !important;
+        width: auto !important;
+        max-width: none !important;
+        margin: 0 !important;
+        padding: 0 !important
       }
 
-      #printableReport,
-      #printableReport * {
-        visibility: visible !important
+      .sidebar,
+      .topbar,
+      .content > :not(#printableReport) {
+        display: none !important
       }
 
       #printableReport {
         display: block !important;
-        position: absolute;
-        inset: 0;
+        position: static !important;
         width: 100%;
         font-family: Arial, sans-serif
       }
@@ -1160,6 +1166,8 @@
   <div id="modal-root"></div>
   <div id="toast" class="toast hidden"></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfmake@0.3.15/build/pdfmake.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfmake@0.3.15/build/vfs_fonts.js"></script>
   <script src="markal-config.js"></script>
   <script>
     (() => {
@@ -1332,8 +1340,9 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
       };
       const managerPageWithCurrentMetrics = managerPage;
       managerPage = function() {
-        const html = managerPageWithCurrentMetrics();
+        let html = managerPageWithCurrentMetrics();
         if (!manager) return html;
+        html = html.replace('Imprimir / salvar PDF', 'Baixar PDF').replace('Para criar um arquivo imediatamente, use “Baixar relatório CSV”. Para PDF, escolha “Salvar como PDF” na janela de impressão.', 'PDF e CSV usam o formato da planilha de ordens abertas.');
         const total = data.items.length, inProgress = data.items.filter(i => i.status === 'in_progress').length, waiting = data.items.filter(i => actionStatuses.includes(i.status)).length, overdue = data.items.filter(isOverdue).length;
         const cards = '<div class="stats">' + stat('Ordens no total', total, 'Ordens cadastradas') + stat('Em andamento', inProgress, 'Trabalho em execução') + stat('Aguardando ação', waiting, 'Aceite, correção ou pendência') + stat('Atrasadas', overdue, 'Prazo do setor ultrapassado') + '</div><p class="small">Atrasadas também aparecem entre as ordens em andamento ou aguardando ação.</p>';
         const printItems = data.items.filter(i => !['completed', 'in_stock'].includes(i.status) && (reportSector === 'Todos' || current(i) === reportSector)).sort((a, b) => String(a.order).localeCompare(String(b.order), 'pt-BR', { numeric: true }));
@@ -1342,6 +1351,42 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
         const withPrintView = html.replace('<div class="page-head">', printView + '<div class="page-head">');
         return withPrintView.replace(/<div class="stats">[\s\S]*?(?=<section class="card"><div class="card-title"><h2>Produção por setor)/, cards);
       };
+      function managerOpenOrders() {
+        return data.items.filter(i => !['completed', 'in_stock'].includes(i.status) && (reportSector === 'Todos' || current(i) === reportSector)).sort((a, b) => String(a.order).localeCompare(String(b.order), 'pt-BR', { numeric: true }));
+      }
+      downloadManagerReport = function() {
+        const items = managerOpenOrders(), rows = [
+          ['Ordem de Produção'],
+          ['Nro. Ordem', 'Código item', 'Descr. Produto', 'Quantidade', 'Status', 'Dh. Inclusão', 'Descrição']
+        ];
+        for (const i of items) {
+          const status = isOverdue(i) ? 'Atrasada' : i.status === 'in_progress' ? 'Em andamento' : statusLabel(i.status);
+          rows.push([i.order, i.design, i.part, i.qty, status, fmtFull(i.created), current(i)]);
+        }
+        const csv = '\ufeff' + rows.map(row => row.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\r\n');
+        downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'ordens-de-producao-markal.csv');
+        toast('CSV da Ordem de Produção baixado.');
+      };
+      function downloadManagerPdf() {
+        if (!window.pdfMake) { toast('Gerador de PDF indisponível. Verifique a conexão e tente novamente.'); window.print(); return }
+        const items = managerOpenOrders(), headers = ['Nro. Ordem', 'Código item', 'Descr. Produto', 'Quantidade', 'Status', 'Dh. Inclusão', 'Descrição'];
+        const body = [headers, ...items.map(i => [i.order, i.design, i.part, String(i.qty), isOverdue(i) ? 'Atrasada' : i.status === 'in_progress' ? 'Em andamento' : statusLabel(i.status), fmtFull(i.created), current(i)])];
+        if (!items.length) body.push(['Nenhuma ordem em aberto.', '', '', '', '', '', '']);
+        const definition = {
+          pageSize: 'A4', pageOrientation: 'landscape', pageMargins: [24, 30, 24, 30],
+          info: { title: 'Ordem de Produção - Markal' },
+          defaultStyle: { font: 'Roboto', fontSize: 8 },
+          content: [
+            { text: 'Ordem de Produção', fontSize: 16, bold: true, margin: [0, 0, 0, 4] },
+            { text: 'MARKAL • Ordens em aberto • Setor: ' + (reportSector === 'Todos' ? 'Todos os setores' : reportSector) + ' • Emitido em ' + fmtFull(Date.now()) + ' • Total: ' + items.length, fontSize: 8, margin: [0, 0, 0, 10] },
+            { table: { headerRows: 1, widths: [68, 66, '*', 54, 82, 98, 88], body }, layout: { fillColor: rowIndex => rowIndex === 0 ? '#e8efe9' : null, hLineColor: () => '#888888', vLineColor: () => '#aaaaaa', paddingLeft: () => 5, paddingRight: () => 5, paddingTop: () => 4, paddingBottom: () => 4 } }
+          ],
+          styles: { }
+        };
+        try {
+          window.pdfMake.createPdf(definition).download('ordens-de-producao-markal.pdf').catch(err => { toast('Não foi possível gerar o PDF: ' + (err.message || 'erro desconhecido.')); window.print() });
+        } catch (err) { toast('Não foi possível gerar o PDF: ' + (err.message || 'erro desconhecido.')); window.print() }
+      }
       function catalogPage() {
         if (!manager) return '<section class="card"><div class="empty">Acesso restrito ao encarregado.</div></section>';
         const query = catalogSearch.trim().toLocaleLowerCase('pt-BR');
@@ -1370,6 +1415,7 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
         if (page === 'users' && manager) bindUserManagement();
       };
       document.addEventListener('click', e => { if (e.target.closest('[data-action="new-catalog-item"]')) newCatalogItemModal() });
+      document.addEventListener('click', e => { const button = e.target.closest('#printReport'); if (button) { e.preventDefault(); e.stopImmediatePropagation(); downloadManagerPdf() } }, true);
       document.addEventListener('click', e => { if (e.target.closest('[data-sector]')) queueStatusFilter = 'all' }, true);
       document.addEventListener('click', e => { const button = e.target.closest('[data-queue-status]'); if (button) { queueStatusFilter = button.dataset.queueStatus; render() } });
       document.addEventListener('focusin', e => {
