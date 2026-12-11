@@ -1179,7 +1179,7 @@
       const normalizeSharedState = state => ({ ...(state || {}), items: Array.isArray(state?.items) ? state.items : [], events: Array.isArray(state?.events) ? state.events : [], catalog: mergeCatalog(pieceCatalogSeed, state?.catalog || []) });
       const loginSectors = [...sectors, 'Estoque', 'Encarregado'];
       const seed = [];
-      let data = load(), page = 'dashboard', selectedSector = 'Todos', search = '', queueSearch = '', catalogSearch = '', queueStatusFilter = 'all', toastTimer, currentUser = loadSession(), manager = currentUser?.sector === 'Encarregado', reportSector = 'Todos', reportPeriod = 30, staleHours = 24, serverReady = false, dbRevision = 0, saveTimer = null, pollTimer = null, overdueTimer = null, overdueSignature = '';
+      let data = load(), page = 'dashboard', selectedSector = 'Todos', search = '', queueSearch = '', catalogSearch = '', queueStatusFilter = 'all', toastTimer, currentUser = loadSession(), manager = currentUser?.sector === 'Encarregado', reportSector = 'Todos', reportPeriod = 30, staleHours = 24, serverReady = false, dbRevision = 0, saveTimer = null, pollTimer = null, overdueTimer = null, overdueSignature = '', realtimeChannel = null;
       function load() { try { const x = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(LEGACY_KEY)); return x && Array.isArray(x.items) ? normalizeSharedState(x) : normalizeSharedState({ items: seed, events: [] }) } catch { return normalizeSharedState({ items: seed, events: [] }) } }
       function loadSession() { try { return JSON.parse(sessionStorage.getItem('markal_session') || 'null') } catch { return null } }
       function pinKey(sector) { return sector === 'Encarregado' ? MANAGER_KEY : 'markal_setor_pin_' + encodeURIComponent(sector) }
@@ -1485,11 +1485,21 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
       };
       startPolling = function () {
         clearInterval(pollTimer); clearInterval(overdueTimer);
+        if (realtimeChannel) { supa.removeChannel(realtimeChannel); realtimeChannel = null }
         overdueSignature = data.items.filter(isOverdue).map(i => i.id).sort().join('|');
         overdueTimer = setInterval(() => { if (!currentUser) return; const nextSignature = data.items.filter(isOverdue).map(i => i.id).sort().join('|'); if (nextSignature !== overdueSignature) { overdueSignature = nextSignature; render() } }, 30000);
+        const applyRemoteState = row => {
+          if (!row || Number(row.revision) <= dbRevision || saveTimer) return;
+          data = normalizeSharedState(row.payload); dbRevision = Number(row.revision);
+          try { localStorage.setItem(KEY, JSON.stringify(data)) } catch { }
+          render();
+        };
+        realtimeChannel = supa.channel('markal-production-state')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'markal_state', filter: 'id=eq.true' }, payload => applyRemoteState(payload.new))
+          .subscribe();
         pollTimer = setInterval(async () => {
           if (!serverReady || !currentUser?.token || saveTimer) return;
-          try { const { data: row } = await supa.from('markal_state').select('payload,revision').eq('id', true).maybeSingle(); if (row && row.revision > dbRevision) { data = normalizeSharedState(row.payload); dbRevision = row.revision; try { localStorage.setItem(KEY, JSON.stringify(data)) } catch { } render() } } catch { }
+          try { const { data: row } = await supa.from('markal_state').select('payload,revision').eq('id', true).maybeSingle(); applyRemoteState(row) } catch { }
         }, 12000);
       };
       boot();
