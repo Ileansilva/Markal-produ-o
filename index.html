@@ -1354,9 +1354,24 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
       function managerOpenOrders() {
         return data.items.filter(i => !['completed', 'in_stock'].includes(i.status) && (reportSector === 'Todos' || current(i) === reportSector)).sort((a, b) => String(a.order).localeCompare(String(b.order), 'pt-BR', { numeric: true }));
       }
+      function managerReportTotals(items) {
+        return {
+          total: items.length,
+          overdue: items.filter(isOverdue).length,
+          inProgress: items.filter(i => i.status === 'in_progress').length,
+          waiting: items.filter(i => actionStatuses.includes(i.status)).length
+        };
+      }
       downloadManagerReport = function() {
-        const items = managerOpenOrders(), rows = [
+        const items = managerOpenOrders(), totals = managerReportTotals(items), rows = [
           ['Ordem de Produção'],
+          ['Resumo', 'Total'],
+          ['Total de ordens abertas', totals.total],
+          ['Total de ordens em atraso', totals.overdue],
+          ['Total de ordens em andamento', totals.inProgress],
+          ['Total de ordens aguardando ação', totals.waiting],
+          ['Observação', 'Ordens atrasadas também podem aparecer em andamento ou aguardando ação.'],
+          [],
           ['Nro. Ordem', 'Código item', 'Descr. Produto', 'Quantidade', 'Status', 'Dh. Inclusão', 'Descrição']
         ];
         for (const i of items) {
@@ -1369,7 +1384,7 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
       };
       function downloadManagerPdf() {
         if (!window.pdfMake) { toast('Gerador de PDF indisponível. Verifique a conexão e tente novamente.'); window.print(); return }
-        const items = managerOpenOrders(), headers = ['Nro. Ordem', 'Código item', 'Descr. Produto', 'Quantidade', 'Status', 'Dh. Inclusão', 'Descrição'];
+        const items = managerOpenOrders(), totals = managerReportTotals(items), headers = ['Nro. Ordem', 'Código item', 'Descr. Produto', 'Quantidade', 'Status', 'Dh. Inclusão', 'Descrição'];
         const body = [headers, ...items.map(i => [i.order, i.design, i.part, String(i.qty), isOverdue(i) ? 'Atrasada' : i.status === 'in_progress' ? 'Em andamento' : statusLabel(i.status), fmtFull(i.created), current(i)])];
         if (!items.length) body.push(['Nenhuma ordem em aberto.', '', '', '', '', '', '']);
         const definition = {
@@ -1378,7 +1393,9 @@ ${messages.length ? `<section class="card"><div class="card-title"><h2>Avisos do
           defaultStyle: { font: 'Roboto', fontSize: 8 },
           content: [
             { text: 'Ordem de Produção', fontSize: 16, bold: true, margin: [0, 0, 0, 4] },
-            { text: 'MARKAL • Ordens em aberto • Setor: ' + (reportSector === 'Todos' ? 'Todos os setores' : reportSector) + ' • Emitido em ' + fmtFull(Date.now()) + ' • Total: ' + items.length, fontSize: 8, margin: [0, 0, 0, 10] },
+            { text: 'MARKAL • Ordens em aberto • Setor: ' + (reportSector === 'Todos' ? 'Todos os setores' : reportSector) + ' • Emitido em ' + fmtFull(Date.now()), fontSize: 8, margin: [0, 0, 0, 10] },
+            { table: { widths: [250, 90], body: [['Resumo', 'Total'], ['Total de ordens abertas', totals.total], ['Total de ordens em atraso', totals.overdue], ['Total de ordens em andamento', totals.inProgress], ['Total de ordens aguardando ação', totals.waiting]] }, layout: { fillColor: rowIndex => rowIndex === 0 ? '#e8efe9' : null, hLineColor: () => '#aaaaaa', vLineColor: () => '#aaaaaa', paddingLeft: () => 5, paddingRight: () => 5, paddingTop: () => 3, paddingBottom: () => 3 }, margin: [0, 0, 0, 5] },
+            { text: 'Ordens atrasadas também podem aparecer em andamento ou aguardando ação.', fontSize: 7, italics: true, margin: [0, 0, 0, 10] },
             { table: { headerRows: 1, widths: [68, 66, '*', 54, 82, 98, 88], body }, layout: { fillColor: rowIndex => rowIndex === 0 ? '#e8efe9' : null, hLineColor: () => '#888888', vLineColor: () => '#aaaaaa', paddingLeft: () => 5, paddingRight: () => 5, paddingTop: () => 4, paddingBottom: () => 4 } }
           ],
           styles: { }
